@@ -39,10 +39,11 @@ class DocumentService:
 
             if total_size == 5:
                 raise ValueError("Uploaded file is empty")
-
+            return total_size
         finally:
             # Reset file pointer for subsequent operations
             await file.seek(0)
+        
 
     @staticmethod
     async def save_pdf(file: UploadFile) -> tuple[Path, int]:
@@ -95,48 +96,97 @@ class DocumentService:
 
     from pathlib import Path
 
+    # @staticmethod
+    # async def upload_document(file: UploadFile, user_id: PydanticObjectId):
+    #     file_path: Path | None = None
+
+    #     try:
+    #         # 1. Save and validate the PDF
+    #         file_path, file_size = await DocumentService.save_pdf(file)
+
+    #         # 2. Validate filename type
+    #         filename = file.filename
+
+    #         if filename is None:
+    #             raise ValueError("Filename is missing")
+
+    #         # 3. Create MongoDB record
+    #         document = await DocumentService.create_document_record(
+    #             user_id=user_id, filename=filename, file_path=str(file_path)
+    #         )
+
+    #     except Exception:
+    #         # 4. Cleanup if something fails
+    #         if file_path and file_path.exists():
+    #             file_path.unlink()
+
+    #         raise
+        
+       
+    #     try:
+    #        document.status = DocumentStatus.PROCESSING
+           
+    #        await document.save()
+           
+    #        await run_in_threadpool(ingest_document,str(file_path),str(user_id),str(document.id))
+           
+           
+    #        document.status = DocumentStatus.COMPLETED
+    #        await document.save()
+           
+    #        return document
+       
+    #     except Exception:
+    #        document.status = DocumentStatus.FAILED
+    #        await document.save()
+    #        raise
     @staticmethod
-    async def upload_document(file: UploadFile, user_id: PydanticObjectId):
+    async def upload_document(
+        file: UploadFile,
+        user_id: PydanticObjectId,
+        redis,
+    ):
         file_path: Path | None = None
+        document = None
 
         try:
             # 1. Save and validate the PDF
             file_path, file_size = await DocumentService.save_pdf(file)
 
-            # 2. Validate filename type
             filename = file.filename
-
             if filename is None:
                 raise ValueError("Filename is missing")
 
-            # 3. Create MongoDB record
+            # 2. Create MongoDB record
             document = await DocumentService.create_document_record(
-                user_id=user_id, filename=filename, file_path=str(file_path)
+                user_id=user_id,
+                filename=filename,
+                file_path=str(file_path),
             )
 
+            # 3. Mark document as queued
+            document.status = DocumentStatus.QUEUED
+            await document.save()
+
+            # 4. Enqueue ingestion task
+            job = await redis.enqueue_job(
+                "process_document",
+                str(file_path),
+                str(user_id),
+                str(document.id),
+            )
+
+            if job is None:
+                raise RuntimeError("Failed to enqueue document processing job")
+
+            return document
+
         except Exception:
-            # 4. Cleanup if something fails
+            if document is not None:
+                document.status = DocumentStatus.FAILED
+                await document.save()
+
             if file_path and file_path.exists():
                 file_path.unlink()
 
             raise
-        
-       
-        try:
-           document.status = DocumentStatus.PROCESSING
-           
-           await document.save()
-           
-           await run_in_threadpool(ingest_document,str(file_path),str(user_id),str(document.id))
-           
-           
-           document.status = DocumentStatus.COMPLETED
-           await document.save()
-           
-           return document
-       
-        except Exception:
-           document.status = DocumentStatus.FAILED
-           await document.save()
-           raise
-            

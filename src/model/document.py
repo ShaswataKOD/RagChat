@@ -12,6 +12,7 @@ class DocumentStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     UPLOADED = "uploaded"
+    QUEUED = "queued"
 
 
 class UploadedDocument(Document):
