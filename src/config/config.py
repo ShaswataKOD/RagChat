@@ -15,6 +15,7 @@ class Config(BaseSettings):
     API_KEY: str
     GEMINI_MODEL: str
     COHERE_API_KEY: str
+    REDIS_URL: str = "redis://localhost:6379/0"
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
